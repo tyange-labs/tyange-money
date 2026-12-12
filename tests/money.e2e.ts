@@ -159,3 +159,25 @@ test("헤더: 체크리스트에서 설정·분석 아이콘을 누르면 그 �
   await screen.getByRole("button", "분석").tap();
   await expect(screen.getByText("평가 보고서")).toBeVisible();
 });
+
+test("통장: 지금 남은 돈이 메인의 남은 잔액과 같다", async ({ app, screen }) => {
+  await app.open("/");
+  const text = (await screen.getByTestId("kpi-today").textContent()) ?? "";
+  const dash = money(text.slice(text.indexOf("남은 잔액")));
+  await app.open("/ledger");
+  await expect(screen.getByTestId("ledger-now")).toContainText("원");
+  expect(money((await screen.getByTestId("ledger-now").textContent()) ?? "")).toBe(dash);
+});
+
+test("통장: 납부를 확인하면 예정에서 내역으로 옮겨지고, 지금 남은 돈만 줄며 기간 끝 예상은 같다", async ({ app, screen }) => {
+  await app.open("/ledger");
+  await expect(screen.getByTestId("ledger-upcoming")).toContainText("보험료");
+  const now0 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
+  const end0 = money(((await screen.getByTestId("ledger-end").textContent()) ?? "").replace("기간 끝 예상", ""));
+  await screen.getByRole("button", "보험료 납부 확인").tap();
+  await expect(screen.getByTestId("ledger-history")).toContainText("보험료");
+  const now1 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
+  const end1 = money(((await screen.getByTestId("ledger-end").textContent()) ?? "").replace("기간 끝 예상", ""));
+  expect(now1).toBe(now0 - 50_000);
+  expect(end1).toBe(end0);
+});

@@ -46,7 +46,7 @@ export function mockPlan(now: Date): Plan {
       { date: day(2), title: "대출 원리금", amount: 300_000, kind: "info", repeat: "monthly" },
       { date: day(8), title: "가 할부", amount: 30_000, kind: "info", repeat: "monthly", layer: "fixed", parent: "카드 결제" },
       { date: day(8), title: "나 구독", amount: 12_000, kind: "info", repeat: "monthly", layer: "fixed", parent: "카드 결제" },
-      { date: day(13), title: "보험료", amount: -50_000, kind: "expense", repeat: "monthly" },
+      { date: day(13), title: "보험료", amount: -50_000, kind: "expense", repeat: "monthly", checklist: true },
       { date: day(18), title: "후원금", amount: -1_000, kind: "expense" },
     ],
     period_start: day(-5), period_end: day(25), next_kept_note: "예시 데이터예요",
@@ -56,7 +56,11 @@ export function mockPlan(now: Date): Plan {
 // 체크리스트 목업: 나는 "나", 상대는 "상대". 금액·이름은 모두 지어낸 값이다.
 const mockApproved = new Set<string>(["가 원리금|2026-12-01"]);
 export function mockChecklist(from: string, to: string): Checklist {
+  // 계획의 체크 대상 일정(보험료)도 한 회차로 넣는다 — 목 계획과 같은 날짜 규칙.
+  const t = kstDate(new Date());
+  const ins = new Date(Date.UTC(t.y, t.m - 1, t.d + 13)).toISOString().slice(0, 10);
   const all = [
+    { key: `보험료|${ins}`, title: "보험료", amount: 50_000, day: ins },
     { key: "가 원리금|2026-12-01", title: "가 원리금", amount: 400_000, day: "2026-12-01" },
     { key: "나 원리금|2026-12-10", title: "나 원리금", amount: 200_000, day: "2026-12-10" },
     { key: "나 원리금 ②|2026-12-11", title: "나 원리금 ②", amount: 30_000, day: "2026-12-11" },
@@ -66,7 +70,7 @@ export function mockChecklist(from: string, to: string): Checklist {
     can_approve: true, me: null, simple: true,
     items: all.map((i) => {
       const checked = mockApproved.has(i.key);
-      return { key: i.key, title: i.title, amount: i.amount, nominal: i.day, actual: i.day, pay_to: i.key.startsWith("다") ? null : i.key.startsWith("나") ? "나은행 111-111" : "가은행 000-000", approvals: [], confirmed: checked, approved_by_me: checked };
+      return { key: i.key, title: i.title, amount: i.amount, nominal: i.day, actual: i.day, pay_to: i.key.startsWith("다") || i.key.startsWith("보험") ? null : i.key.startsWith("나") ? "나은행 111-111" : "가은행 000-000", approvals: [], confirmed: checked, approved_by_me: checked };
     }),
   };
 }

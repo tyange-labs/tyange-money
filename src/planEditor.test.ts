@@ -52,7 +52,19 @@ describe("usePlanEditor previewParts", () => {
         { date: "2026-12-25", title: "알림", amount: 50_000, kind: "info" },
       ],
     });
-    expect(ed.previewParts.value).toEqual({ kept: 500_000, income: 100_000, outflow: 360_000, end: 240_000 });
+    expect(ed.previewParts.value).toEqual({ kept: 500_000, income: 100_000, outflow: 360_000, paidFixed: 0, end: 240_000 });
+  });
+  it("체크 대상 지출은 확인 전엔 예정 지출, 확인하면 납부 확인(나간 돈)으로 옮겨지고 기간 끝 예상은 같다", () => {
+    const ed = usePlanEditor();
+    ed.apply({
+      cycle_start_day: 10, allowance_target: 0, kept: 500_000, holding: 0, period_start: "2026-12-10", period_end: "2027-01-09", balance_at: "2026-12-10T08:00:00+09:00",
+      items: [{ date: "2026-12-20", title: "보험료", amount: -60_000, kind: "expense", repeat: "monthly", checklist: true }],
+    });
+    const before = ed.previewParts.value!;
+    expect([before.outflow, before.paidFixed, before.end]).toEqual([60_000, 0, 440_000]);
+    ed.setConfirmed(new Set(["보험료|2026-12-20"]));
+    const after = ed.previewParts.value!;
+    expect([after.outflow, after.paidFixed, after.end]).toEqual([0, 60_000, 440_000]); // 옮길 뿐, 기간 끝 예상은 그대로
   });
 });
 

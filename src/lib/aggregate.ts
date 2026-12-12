@@ -65,6 +65,8 @@ export interface Occurrence {
   layer?: PlanItem["layer"];
   /** 카드대금 안에 이미 들어 있는 항목(캘린더에서는 숨긴다) */
   inCard?: boolean;
+  /** 출납 체크 대상(`checklist`)인 지출·수입이면 그 회차의 키(`제목|일정 날짜`, 출납 체크리스트·서버와 같다). 납부 확인으로 잔액을 옮긴다. */
+  key?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -81,15 +83,16 @@ export function occurrences(plan: Plan, from: string, to: string): Occurrence[] 
   const out: Occurrence[] = [];
   for (const item of plan.items) {
     const base = { title: item.title, amount: signedAmount(item), kind: item.kind, face: Math.abs(item.amount), layer: item.layer ?? null, inCard: item.in_card === true || !!item.parent?.trim() };
+    const keyed = item.checklist === true && base.amount !== 0;
     if (item.repeat !== "monthly") {
-      if (item.date >= from && item.date < to) out.push({ ...base, date: item.date, repeat: false });
+      if (item.date >= from && item.date < to) out.push({ ...base, date: item.date, repeat: false, ...(keyed ? { key: `${item.title}|${item.date}` } : {}) });
       continue;
     }
     const [y0, m0, d0] = item.date.split("-").map(Number) as [number, number, number];
     for (let k = 0, y = y0, m = m0; k < 600; k++) {
       const date = `${y}-${pad(m)}-${pad(Math.min(d0, lastDayOf(y, m)))}`;
       if (date >= to) break;
-      if (date >= from && date >= item.date) out.push({ ...base, date, repeat: true });
+      if (date >= from && date >= item.date) out.push({ ...base, date, repeat: true, ...(keyed ? { key: `${item.title}|${date}` } : {}) });
       m += 1;
       if (m > 12) { m = 1; y += 1; }
     }
@@ -110,8 +113,10 @@ export interface BalancePoint {
  * - `plan.balance_at`이 있으면 `plan.kept`는 그 시각의 잔액이다. 그날부터 그리고, 그 시각 이후의 결제와 그 다음 날부터의 일정만 반영한다.
  * - 없으면 `plan.kept`는 기간 시작 때 가진 돈이고, 기간 전체의 결제·일정을 반영한다.
  * 오늘 이후는 결제가 없으니 일정만 반영된다.
+ * 출납 체크 대상 일정(`checklist`인 지출·수입)은 날짜가 아니라 **납부 확인**(`confirmed`: 회차 키 모음)으로 움직인다(서버 `plan_view_from`과 같은 규칙):
+ * 확인 전에는 날짜가 지났어도 "앞으로 나갈 돈"(내일 이후), 확인하면 "나간 돈"(날짜, 날짜가 아직 안 왔으면 오늘)이 되어 지금 남은 돈에서 빠진다. 기간 끝 예상 잔액은 같다.
  */
-export function balanceSeries(plan: Plan, spends: Spend[], p: Period, today: string): BalancePoint[] {
+export function balanceSeries(plan: Plan, spends: Spend[], p: Period, today: string, confirmed: ReadonlySet<string> = new Set()): BalancePoint[] {
   const anchorAt = plan.balance_at ?? null;
   const anchorDay = anchorAt ? anchorAt.slice(0, 10) : null;
   const paid = new Map<string, number>();
@@ -120,9 +125,20 @@ export function balanceSeries(plan: Plan, spends: Spend[], p: Period, today: str
     paid.set(dayOf(s), (paid.get(dayOf(s)) ?? 0) + s.amount);
   }
   const planned = new Map<string, number>();
+  const tomorrow = addDays(today, 1);
+  const lastDay = addDays(p.endExclusive, -1);
   for (const o of occurrences(plan, p.start, p.endExclusive)) {
     if (anchorDay && o.date <= anchorDay) continue; // 센 날까지의 일정은 이미 잔액에 반영됐다고 본다
-    planned.set(o.date, (planned.get(o.date) ?? 0) + o.amount);
+    if (o.key && confirmed.has(o.key)) {
+      let day = o.date < today ? o.date : today;
+      if (anchorDay && day < anchorDay) day = anchorDay;
+      paid.set(day, (paid.get(day) ?? 0) - o.amount); // 지출(음수)은 쓴 돈이 되고, 수입은 쓴 돈에서 빠진다
+    } else if (o.key) {
+      const day = (o.date > tomorrow ? o.date : tomorrow) > lastDay ? lastDay : o.date > tomorrow ? o.date : tomorrow;
+      planned.set(day, (planned.get(day) ?? 0) + o.amount);
+    } else {
+      planned.set(o.date, (planned.get(o.date) ?? 0) + o.amount);
+    }
   }
   const days = eachDay(p.start, p.endExclusive).filter((d) => !anchorDay || d >= anchorDay);
   let balance = plan.kept;

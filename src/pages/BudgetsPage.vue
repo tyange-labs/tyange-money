@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { targetGap } from "@/lib/aggregate";
+import { fetchConfirmed } from "@/lib/confirmed";
 import { budgetChanges, budgetTotals, ESSENTIAL_DEFAULT, essentialLeft, FLEX_KEY, flexLeft, flexSpent, isEssential, parseLimit, projectedEndBalance, spentByCategory } from "@/lib/budget";
 import { periodFixedCosts } from "@/lib/fixedCosts";
 import { periodOf } from "@/lib/cycle";
@@ -109,6 +110,7 @@ async function load() {
       needPlan.value ? ed.load().catch((e) => { toast.error(e instanceof Error ? e.message : "계획을 불러오지 못했어요."); }) : Promise.resolve(),
     ]);
     data.value = rec;
+    if (canPlan.value) ed.setConfirmed(await fetchConfirmed(ed.plan.value));
     spentSince.value = 0;
     spentCat.value = {};
     if (canPlan.value && ed.plan.value.period_start && ed.plan.value.period_end) {
@@ -314,6 +316,7 @@ async function save() {
                 <ul v-if="parts" class="tabular text-sm" data-testid="breakdown">
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">지금 남은 돈</span><span>{{ won(parts.kept) }}</span></li>
                   <li v-if="spentSince > 0" class="flex justify-between py-2"><span class="text-muted-foreground">오늘까지의 지출</span><span>−{{ won(spentSince) }}</span></li>
+                  <li v-if="parts.paidFixed > 0" class="flex justify-between py-2"><span class="text-muted-foreground">납부 확인</span><span>−{{ won(parts.paidFixed) }}</span></li>
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 수입</span><span>+{{ won(parts.income) }}</span></li>
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 지출(카드대금·직접 출금)</span><span>−{{ won(parts.outflow) }}</span></li>
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">필수 잔여 한도</span><span>−{{ won(essentialLeftValue) }}</span></li>
