@@ -25,6 +25,9 @@ export function usePlanEditor() {
   const loadedAt = ref<Date | null>(null);
   const saving = ref(false);
   const loaded = ref(false);
+  /** 납부 확인이 끝난 회차 키(체크 대상 일정). 잔액 계산에서 예정 지출을 나간 돈으로 옮긴다. */
+  const confirmed = ref<Set<string>>(new Set());
+  const setConfirmed = (keys: Set<string>) => { confirmed.value = keys; };
   // 센 날(오늘)의 수입은 이미 "지금 남은 돈"에 들어 있다. 그 금액을 고치면 남은 돈도 같은 만큼 따라가고(syncedDelta),
   // 사용자가 남은 돈 칸을 직접 고친 것과는 구분해 기준 시각(balance_at)을 지키며 "센 뒤 쓴 돈"이 사라지지 않게 한다.
   const syncedDelta = ref(0);
@@ -114,7 +117,7 @@ export function usePlanEditor() {
     if (problem.value) return null;
     const n = normalizePlan(plan.value);
     if (!n.balance_at || keptTyped.value) n.balance_at = nowKst();
-    const s = balanceSeries(n, [], customPeriod(n.period_start!, n.period_end!), todayYmd());
+    const s = balanceSeries(n, [], customPeriod(n.period_start!, n.period_end!), todayYmd(), confirmed.value);
     return s.length ? s[s.length - 1]!.balance : null;
   });
   /** 미리보기의 구성: 센 금액 + (센 날 이후) 예정 수입 − 예정 지출 = 일정 기준 기간 끝 잔액. 알림 전용 항목은 0으로 빠진다. */
@@ -123,12 +126,13 @@ export function usePlanEditor() {
     const n = normalizePlan(plan.value);
     const p = customPeriod(n.period_start!, n.period_end!);
     const anchorDay = (n.balance_at ?? nowKst()).slice(0, 10);
-    let income = 0, outflow = 0;
+    let income = 0, outflow = 0, paidFixed = 0;
     for (const o of occurrences(n, p.start, p.endExclusive)) {
       if (o.date <= anchorDay) continue;
+      if (o.key && confirmed.value.has(o.key) && o.amount < 0) { paidFixed += -o.amount; continue; } // 확인한 납부는 예정이 아니라 나간 돈
       if (o.amount > 0) income += o.amount; else outflow += -o.amount;
     }
-    return { kept: n.kept, income, outflow, end: preview.value };
+    return { kept: n.kept, income, outflow, paidFixed, end: preview.value };
   });
   const previewGap = computed(() => (preview.value === null ? null : targetGap(preview.value, Number(plan.value.allowance_target) || 0)));
 
@@ -152,5 +156,5 @@ export function usePlanEditor() {
   }
 
   const todayDate = todayYmd;
-  return { previewParts, plan, loaded, loadedAt, saving, dirty, problem, check, load, save, apply, add, remove, rename, targetOn, toggleTarget, preview, previewGap, asOf, todayDate, notify: toast };
+  return { previewParts, confirmed, setConfirmed, plan, loaded, loadedAt, saving, dirty, problem, check, load, save, apply, add, remove, rename, targetOn, toggleTarget, preview, previewGap, asOf, todayDate, notify: toast };
 }

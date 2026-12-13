@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import { getPlan, getSpendable, getSpends } from "@/api/spend";
 import type { Plan, Spend, Spendable } from "@/api/types";
+import { fetchConfirmed } from "@/lib/confirmed";
 import { balanceSeries, categoryTotals, dayTotal, targetGap, daily, weekly, inPeriod, lowPoint, total, upcoming, weekTotal } from "@/lib/aggregate";
 import { usePermissions } from "@/stores/permissions";
 import { daysBetween, kstDate, periodOf, weekStartOf } from "@/lib/cycle";
@@ -15,6 +16,8 @@ export function useDashboard(clock: () => Date = () => new Date()) {
   const error = ref<string | null>(null);
   const spends = shallowRef<Spend[]>([]);
   const plan = shallowRef<Plan | null>(null);
+  /** 납부 확인이 끝난 회차 키(체크 대상 일정). 잔액 계산에 쓴다. */
+  const confirmed = shallowRef<Set<string>>(new Set());
   /** 쓸 수 있는 돈(필수 보호 + 재량 한 숫자). 재량 한 숫자가 정해져 있을 때만 값이 있다. */
   const spendable = shallowRef<Spendable | null>(null);
 
@@ -30,6 +33,7 @@ export function useDashboard(clock: () => Date = () => new Date()) {
       // 계획은 주기 길이를 정하므로 먼저 받되, 쓸 수 있는 돈(계획과 무관한 요청)은 같이 보낸다 — 순서대로 기다리면 왕복이 하나 더 든다.
       const spendableReq = perms.can("kpi:read") ? getSpendable().catch(() => null) : Promise.resolve(null);
       plan.value = await getPlan().catch(() => null);
+      confirmed.value = await fetchConfirmed(plan.value);
       // 결제 데이터 권한이 하나도 없는 키(캘린더 원리금만 등)는 결제를 받지 않는다.
       const canSpends = ["kpi:read", "analysis:read", "payments:read", "calendar:spend"].some(perms.can);
       spends.value = canSpends ? await getSpends(period.value) : [];
@@ -52,7 +56,7 @@ export function useDashboard(clock: () => Date = () => new Date()) {
   const week = computed(() => weekTotal(spends.value, weekStartOf(now())));
   /** 기간 안의 결제 전부(최신순) */
   const payments = computed(() => [...inRange.value].sort((a, b) => b.spent_at.localeCompare(a.spent_at)));
-  const series = computed(() => (plan.value ? balanceSeries(plan.value, inRange.value, period.value, today.value) : []));
+  const series = computed(() => (plan.value ? balanceSeries(plan.value, inRange.value, period.value, today.value, confirmed.value) : []));
   /** 기간 끝의 예상 잔액 */
   const endBalance = computed(() => (series.value.length ? series.value[series.value.length - 1]!.balance : null));
   /** 앞으로 가장 낮아지는 지점(= 그만큼은 안전하게 쓸 수 있는 돈의 상한) */

@@ -260,3 +260,34 @@ describe("취소(음수) 결제", () => {
     expect(series.find((b) => b.day === "2026-12-07")!.balance).toBe(8000); // 10,000 − 3,000 + 1,000
   });
 });
+
+describe("balanceSeries — 납부 확인(체크 대상 일정)", () => {
+  const plan = (): Plan => ({
+    cycle_start_day: 10, allowance_target: 0, kept: 500_000, holding: 0, period_start: "2026-12-10", period_end: "2027-01-09", balance_at: "2026-12-10T08:00:00+09:00",
+    items: [
+      { date: "2026-12-20", title: "보험", amount: -60_000, kind: "expense", repeat: "monthly", checklist: true },
+      { date: "2026-12-26", title: "회비", amount: -1_000, kind: "expense", repeat: "monthly" },
+    ],
+  });
+  const p = customPeriod("2026-12-10", "2027-01-09");
+  const at = (s: ReturnType<typeof balanceSeries>, day: string) => s.find((b) => b.day === day)!.balance;
+  it("확인 전에는 날짜가 지났어도 지금 남은 돈에 안 빠진다(앞으로 나갈 돈)", () => {
+    const s = balanceSeries(plan(), [], p, "2026-12-21");
+    expect(at(s, "2026-12-21")).toBe(500_000); // 12/21까지는 아직
+    expect(at(s, "2026-12-22")).toBe(500_000 - 60_000); // 내일로 밀려 예정에 남아 있다
+  });
+  it("확인하면 나간 돈이 되어 지금 남은 돈에서 빠지고, 기간 끝 예상은 같다", () => {
+    const none = balanceSeries(plan(), [], p, "2026-12-21");
+    const done = balanceSeries(plan(), [], p, "2026-12-21", new Set(["보험|2026-12-20"]));
+    expect(at(done, "2026-12-21")).toBe(500_000 - 60_000);
+    expect(done[done.length - 1]!.balance).toBe(none[none.length - 1]!.balance);
+  });
+  it("날짜 전에 미리 냈어도 확인한 날(오늘)부터 빠진다", () => {
+    const early = balanceSeries(plan(), [], p, "2026-12-15", new Set(["보험|2026-12-20"]));
+    expect(at(early, "2026-12-15")).toBe(500_000 - 60_000);
+  });
+  it("체크 대상이 아닌 일정은 예전처럼 날짜가 오면 빠진다", () => {
+    const s = balanceSeries(plan(), [], p, "2026-12-27");
+    expect(at(s, "2026-12-27")).toBe(500_000 - 1_000);
+  });
+});

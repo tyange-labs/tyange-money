@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDark, useToggle } from "@vueuse/core";
-import { ArrowLeft, ChartColumn, House, List, ListChecks, LogOut, Moon, Settings, Sun } from "@lucide/vue";
+import { ArrowLeft, ChartColumn, House, Landmark, ListChecks, LogOut, Moon, Settings, Sun } from "@lucide/vue";
 import { computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ const nav = computed(() => [
   { name: "dashboard", label: "홈", icon: House },
   { name: "analysis", label: "분석", icon: ChartColumn },
   { name: "checklist", label: "출납 체크리스트", icon: ListChecks },
-  { name: "payments", label: "결제 내역", icon: List },
+  { name: "ledger", label: "통장", icon: Landmark },
   { name: "settings", label: "설정", icon: Settings },
 ].filter((n) => canOpenRoute(router, n.name)));
 </script>
