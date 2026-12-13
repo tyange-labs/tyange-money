@@ -22,7 +22,7 @@ import { useBadges } from "@/stores/badges";
 import { budgetChanges, budgetTotals, ESSENTIAL_DEFAULT, essentialLeft, FLEX_KEY, flexLeft, flexSpent, isEssential, parseLimit, projectedEndBalance, spentByCategory } from "@/lib/budget";
 import { periodFixedCosts } from "@/lib/fixedCosts";
 import { kstDate, periodOf } from "@/lib/cycle";
-import { won } from "@/lib/format";
+import { signed, won } from "@/lib/format";
 import { groupPlan } from "@/lib/planGroups";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/stores/permissions";
@@ -183,6 +183,7 @@ const openRows = ref<Set<string>>(new Set());
 const isOpen = (key: string) => openRows.value.has(key);
 const toggleRow = (key: string) => { const n = new Set(openRows.value); if (n.has(key)) n.delete(key); else n.add(key); openRows.value = n; };
 const limitText = (key: string) => { const v = parseLimit(inputs.value[key] ?? ""); return v === undefined ? "확인 필요" : v === null ? "없음" : won(v); };
+const spentText = (n: number) => (n > 0 ? `${signed(-n)}원` : "0원");
 const usedOf = (category: string) => spentCat.value[category] ?? 0;
 const leftOf = (category: string) => { const l = parseLimit(inputs.value[category] ?? ""); return l ? Math.max(0, l - usedOf(category)) : null; };
 const flexUsed = computed(() => flexSpent(spentCat.value, essential.value));
@@ -298,13 +299,16 @@ async function save() {
             </div>
             <section>
               <div class="text-muted-foreground pb-1 text-xs font-medium">필수</div>
-              <div v-for="i in essentialItems" :key="i.category" class="py-2">
-                <button type="button" class="block w-full touch-manipulation text-left" :data-testid="`row-${i.category}`" :aria-expanded="isOpen(i.category)" @click="toggleRow(i.category)">
-                  <span class="flex items-baseline justify-between gap-3">
-                    <span class="font-medium">{{ i.category }}</span>
-                    <span class="tabular text-sm font-semibold" :data-testid="`left-${i.category}`">잔여 {{ leftOf(i.category) === null ? "—" : won(leftOf(i.category)!) }}</span>
+              <div v-for="i in essentialItems" :key="i.category" class="py-3">
+                <button type="button" class="flex w-full touch-manipulation items-start gap-3 text-left" :data-testid="`row-${i.category}`" :aria-expanded="isOpen(i.category)" @click="toggleRow(i.category)">
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium">{{ i.category }}</span>
+                    <span class="block text-xs"><span class="text-sky-500">#필수</span><span class="text-muted-foreground tabular"> 한도 {{ limitText(i.category) }}</span></span>
                   </span>
-                  <span class="text-muted-foreground tabular block text-xs">한도 {{ limitText(i.category) }} · 지출 {{ won(usedOf(i.category)) }}</span>
+                  <span class="shrink-0 text-right">
+                    <span class="tabular block font-semibold">{{ spentText(usedOf(i.category)) }}</span>
+                    <span class="text-muted-foreground tabular block text-xs" :data-testid="`left-${i.category}`">잔여 {{ leftOf(i.category) === null ? "—" : won(leftOf(i.category)!) }}</span>
+                  </span>
                 </button>
                 <div v-if="isOpen(i.category)" class="mt-1" :data-testid="`edit-${i.category}`">
                   <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ i.average_monthly > 0 ? won(i.average_monthly) : "—" }} · 추천 {{ i.suggested > 0 ? won(i.suggested) : "—" }}</div>
@@ -312,13 +316,16 @@ async function save() {
                 </div>
               </div>
               <div class="text-muted-foreground pt-5 pb-1 text-xs font-medium">재량</div>
-              <div class="py-2">
-                <button type="button" class="block w-full touch-manipulation text-left" data-testid="row-재량" :aria-expanded="isOpen(FLEX_KEY)" @click="toggleRow(FLEX_KEY)">
-                  <span class="flex items-baseline justify-between gap-3">
-                    <span class="min-w-0 truncate font-medium">{{ flexRow.names || "재량" }}</span>
-                    <span class="tabular text-sm font-semibold" data-testid="left-재량">잔여 {{ flexLeftShown === null ? "—" : won(flexLeftShown) }}</span>
+              <div class="py-3">
+                <button type="button" class="flex w-full touch-manipulation items-start gap-3 text-left" data-testid="row-재량" :aria-expanded="isOpen(FLEX_KEY)" @click="toggleRow(FLEX_KEY)">
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium">{{ flexRow.names || "재량" }}</span>
+                    <span class="block text-xs"><span class="text-sky-500">#재량</span><span class="text-muted-foreground tabular"> 한도 {{ limitText(FLEX_KEY) }}</span></span>
                   </span>
-                  <span class="text-muted-foreground tabular block text-xs">한도 {{ limitText(FLEX_KEY) }} · 지출 {{ won(flexUsed) }}</span>
+                  <span class="shrink-0 text-right">
+                    <span class="tabular block font-semibold">{{ spentText(flexUsed) }}</span>
+                    <span class="text-muted-foreground tabular block text-xs" data-testid="left-재량">잔여 {{ flexLeftShown === null ? "—" : won(flexLeftShown) }}</span>
+                  </span>
                 </button>
                 <div v-if="isOpen(FLEX_KEY)" class="mt-1" data-testid="edit-재량">
                   <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ flexRow.average > 0 ? won(flexRow.average) : "—" }} · 추천 {{ flexRow.suggested > 0 ? won(flexRow.suggested) : "—" }}</div>
