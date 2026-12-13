@@ -18,3 +18,15 @@ export async function fetchConfirmed(plan: Plan | null): Promise<Set<string>> {
     return new Set();
   }
 }
+
+/** 확인된 회차 + 이 화면에서 납부 확인을 바꿀 수 있는지(단일 체크 방식·승인 권한). */
+export async function fetchConfirmedState(plan: Plan | null): Promise<{ keys: Set<string>; canApprove: boolean }> {
+  const perms = usePermissions();
+  if (!plan?.period_start || !plan.period_end || !perms.can("checklist:read")) return { keys: new Set(), canApprove: false };
+  try {
+    const c = await getChecklist(addDays(plan.period_start, -10), addDays(plan.period_end, 10));
+    return { keys: confirmedKeys(c.items), canApprove: !!c.can_approve && !!c.simple && perms.can("checklist:approve") };
+  } catch {
+    return { keys: new Set(), canApprove: false };
+  }
+}
