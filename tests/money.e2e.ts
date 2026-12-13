@@ -169,13 +169,13 @@ test("예산: 통장의 지금 남은 돈이 메인의 남은 잔액과 같다",
   expect(money((await screen.getByTestId("ledger-now").textContent()) ?? "")).toBe(dash);
 });
 
-test("예산: 납부를 확인하면 예정에서 내역으로 옮겨지고, 지금 남은 돈만 줄며 기간 끝 예상 잔액은 같다", async ({ app, screen }) => {
+test("예산: 납부를 확인하면 예정에서 납부 완료로 옮겨지고, 지금 남은 돈만 줄며 기간 끝 예상 잔액은 같다", async ({ app, screen }) => {
   await app.open("/budgets");
   await expect(screen.getByTestId("ledger-upcoming")).toContainText("보험료");
   const now0 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
   const end0 = money((await screen.getByTestId("projected-balance").textContent()) ?? "");
   await screen.getByRole("button", "보험료 납부 확인").tap();
-  await expect(screen.getByTestId("ledger-history")).toContainText("보험료");
+  await expect(screen.getByTestId("ledger-paid")).toContainText("보험료");
   const now1 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
   const end1 = money((await screen.getByTestId("projected-balance").textContent()) ?? "");
   expect(now1).toBe(now0 - 50_000);
