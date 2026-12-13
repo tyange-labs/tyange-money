@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import LimitInput from "@/components/budget/LimitInput.vue";
 import { itemKey } from "@/lib/plan";
-import { ChevronDown, ChevronRight, Plus } from "@lucide/vue";
+import { ChevronDown, ChevronRight, Circle, CircleCheck, Plus } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
-import { getRecommendation, getSpends, putFlex, putLimits, setApproval } from "@/api/spend";
+import { getRecommendation, getSpends, putFlex, putLimits } from "@/api/spend";
 import type { PlanItem, Recommendations, RecommendationItem, Spend } from "@/api/types";
 import AppHeader from "@/components/AppHeader.vue";
-import LedgerList from "@/components/budget/LedgerList.vue";
 import PlanItemRow from "@/components/budget/PlanItemRow.vue";
 import BudgetsSkeleton from "@/components/skeletons/BudgetsSkeleton.vue";
 import { Button } from "@/components/ui/button";
@@ -17,8 +16,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { targetGap } from "@/lib/aggregate";
 import { fetchConfirmedState } from "@/lib/confirmed";
-import { buildLedger, type LedgerRow } from "@/lib/ledger";
-import { useBadges } from "@/stores/badges";
+import { buildLedger } from "@/lib/ledger";
+import { dayLabel } from "@/lib/calendar";
 import { budgetChanges, budgetTotals, ESSENTIAL_DEFAULT, essentialLeft, FLEX_KEY, flexLeft, flexSpent, isEssential, parseLimit, projectedEndBalance, spentByCategory } from "@/lib/budget";
 import { periodFixedCosts } from "@/lib/fixedCosts";
 import { kstDate, periodOf } from "@/lib/cycle";
@@ -80,38 +79,14 @@ const periodEnd = computed({ get: () => ed.plan.value.period_end ?? "", set: (v:
 // 센 뒤 이미 쓴 돈(현금에서 빠진 것)과 이번 주기 카테고리별 지출. 필수 남은 한도·재량 남은 한도는 카테고리/재량별로 따로 구해 초과분을 다른 한도가 메우지 못하게 한다.
 const spentSince = ref(0);
 const spends = shallowRef<Spend[]>([]);
-const canApprove = ref(false);
-const busy = ref<string | null>(null);
-const badges = useBadges();
 const todayYmd = () => { const t = kstDate(new Date()); return `${t.y}-${String(t.m).padStart(2, "0")}-${String(t.d).padStart(2, "0")}`; };
 const ledger = computed(() => (canPlan.value && ed.loaded.value ? buildLedger({ plan: ed.plan.value, spends: spends.value, confirmed: ed.confirmed.value, today: todayYmd() }) : null));
-// 납부 확인: 화면을 먼저 바꾸고(낙관적) 요청한다. 실패하면 되돌린다.
-async function toggleConfirm(row: LedgerRow) {
-  if (!row.confirmKey || busy.value) return;
-  const key = row.confirmKey;
-  const was = ed.confirmed.value.has(key);
-  const before = ed.confirmed.value;
-  const next = new Set(before);
-  if (was) next.delete(key); else next.add(key);
-  ed.setConfirmed(next);
-  busy.value = key;
-  try {
-    await setApproval(key, !was);
-    toast.success(was ? "확인을 취소했어요" : "납부 확인했어요");
-    void badges.refresh(true);
-  } catch (e) {
-    ed.setConfirmed(before);
-    toast.error(e instanceof Error ? e.message : "처리하지 못했어요");
-  } finally {
-    busy.value = null;
-  }
-}
 const spentCat = ref<Record<string, number>>({});
 const essentialLeftValue = computed(() => essentialLeft(rows.value, inputs.value, spentCat.value, essential.value));
 const flexLeftValue = computed(() => flexLeft(flexValue.value, spentCat.value, essential.value));
 const parts = computed(() => ed.previewParts.value);
 // 센 시각 이후 이미 쓴 돈(오늘까지의 지출)은 잔액에서 빠지고, 앞으로 쓸 변동 예산도 빠진다.
-const projected = computed(() => (parts.value ? projectedEndBalance(parts.value.end, spentSince.value, essentialLeftValue.value, flexLeftValue.value) : null));
+const projected = computed(() => (parts.value ? projectedEndBalance(parts.value.end, spentSince.value, essentialLeftValue.value, flexLeftValue.value) + excludedAdj.value : null));
 const projectedGap = computed(() => (projected.value === null ? null : targetGap(projected.value, Number(ed.plan.value.allowance_target) || 0)));
 const breakdownOpen = ref(false);
 const flexInvalid = computed(() => parseLimit(inputs.value[FLEX_KEY] ?? "") === undefined);
@@ -143,7 +118,6 @@ async function load() {
     if (canPlan.value) {
       const c = await fetchConfirmedState(ed.plan.value);
       ed.setConfirmed(c.keys);
-      canApprove.value = c.canApprove;
     }
     spentSince.value = 0;
     spends.value = [];
@@ -183,11 +157,45 @@ const openRows = ref<Set<string>>(new Set());
 const isOpen = (key: string) => openRows.value.has(key);
 const toggleRow = (key: string) => { const n = new Set(openRows.value); if (n.has(key)) n.delete(key); else n.add(key); openRows.value = n; };
 const limitText = (key: string) => { const v = parseLimit(inputs.value[key] ?? ""); return v === undefined ? "확인 필요" : v === null ? "없음" : won(v); };
-const spentText = (n: number) => (n > 0 ? `${signed(-n)}원` : "0원");
+const avgOf = (c: string) => rows.value.find((r) => r.category === c)?.average_monthly ?? 0;
+const sugOf = (c: string) => rows.value.find((r) => r.category === c)?.suggested ?? 0;
 const usedOf = (category: string) => spentCat.value[category] ?? 0;
 const leftOf = (category: string) => { const l = parseLimit(inputs.value[category] ?? ""); return l ? Math.max(0, l - usedOf(category)) : null; };
 const flexUsed = computed(() => flexSpent(spentCat.value, essential.value));
 const flexLeftShown = computed(() => (flexValue.value ? flexLeftValue.value : null));
+
+// 통장 흐름: 지금 남은 돈에서 시작해 예정 일정(날짜순) → 남은 한도(필수·재량) 순으로 줄마다 잔액을 이어 간다.
+// 줄 앞 동그라미로 계산에 넣거나 뺀다(보기 전용, 저장 안 함). 뺀 줄은 흐려지고 뒤 잔액이 다시 계산된다.
+const excluded = ref<Set<string>>(new Set());
+const toggleInclude = (key: string) => { const n = new Set(excluded.value); if (n.has(key)) n.delete(key); else n.add(key); excluded.value = n; };
+interface FlowRow { key: string; title: string; tag: string; sub: string; amount: number; on: boolean; balance: number | null; day?: string; editKey?: string; amountId?: string }
+const flowRows = computed<FlowRow[]>(() => {
+  let bal: number | null = ledger.value?.now ?? null;
+  const out: FlowRow[] = [];
+  const push = (r: Omit<FlowRow, "on" | "balance">) => {
+    const on = !excluded.value.has(r.key);
+    if (on && bal !== null) bal += r.amount;
+    out.push({ ...r, on, balance: bal });
+  };
+  for (const r of ledger.value?.upcoming ?? []) push({ key: `u:${r.id}`, title: r.title, tag: r.tag, sub: "", amount: r.amount, day: r.day });
+  if (data.value) {
+    for (const i of essentialItems.value) push({ key: `b:${i.category}`, title: i.category, tag: "필수", sub: `한도 ${limitText(i.category)} · 지출 ${won(usedOf(i.category))}`, amount: -(leftOf(i.category) ?? 0), editKey: i.category, amountId: `left-${i.category}` });
+    push({ key: "b:재량", title: flexRow.value.names || "재량", tag: "재량", sub: `한도 ${limitText(FLEX_KEY)} · 지출 ${won(flexUsed.value)}`, amount: -(flexLeftShown.value ?? 0), editKey: FLEX_KEY, amountId: "left-재량" });
+  }
+  return out;
+});
+const flowGroups = computed(() => {
+  const out: { head: string; rows: FlowRow[] }[] = [];
+  for (const r of flowRows.value) {
+    const head = r.day ? dayLabel(r.day) : "남은 기간에 쓸 예산";
+    const last = out[out.length - 1];
+    if (last && last.head === head) last.rows.push(r);
+    else out.push({ head, rows: [r] });
+  }
+  return out;
+});
+// 뺀 줄의 금액만큼 기간 끝 예상 잔액이 달라진다(지출을 빼면 늘고, 수입을 빼면 준다).
+const excludedAdj = computed(() => flowRows.value.filter((r) => !r.on).reduce((a, r) => a - r.amount, 0));
 
 const fill = () => {
   const next = { ...inputs.value };
@@ -273,14 +281,67 @@ async function save() {
             </div>
           </section>
 
-          <!-- 통장: 지금 남은 돈 + 예정/내역 -->
-          <section v-if="ledger" class="space-y-4 pt-2">
-            <div>
-              <div class="text-muted-foreground text-xs">지금 남은 돈</div>
-              <div class="tabular text-3xl font-semibold tracking-tight" data-testid="ledger-now">{{ won(ledger.now) }}</div>
-            </div>
-            <LedgerList :ledger="ledger" :can-approve="canApprove" :busy="busy" @toggle="toggleConfirm" />
+          <!-- 통장 흐름: 지금 남은 돈 → 예정 일정 → 남은 한도, 줄마다 잔액. 동그라미 = 계산에 포함 -->
+          <section v-if="ledger" class="pt-2">
+            <div class="text-muted-foreground text-xs">지금 남은 돈</div>
+            <div class="tabular text-3xl font-semibold tracking-tight" data-testid="ledger-now">{{ won(ledger.now) }}</div>
+            <div v-if="excluded.size" class="text-muted-foreground tabular text-xs" data-testid="excluded-count">뺀 항목 {{ excluded.size }}개</div>
           </section>
+          <section v-if="flowRows.length" data-testid="flow">
+            <div v-for="g in flowGroups" :key="g.head">
+              <div class="text-muted-foreground pt-4 pb-1 text-xs font-semibold">{{ g.head }}</div>
+              <div v-for="r in g.rows" :key="r.key" :class="cn('py-3', !r.on && 'opacity-40')" :data-testid="r.editKey ? undefined : `ledger-row-${r.title}`">
+                <div class="flex items-start gap-3">
+                  <button type="button" class="text-muted-foreground mt-0.5 shrink-0 touch-manipulation" :aria-label="`${r.title} ${r.on ? '계산에서 빼기' : '계산에 넣기'}`" :aria-pressed="r.on" @click="toggleInclude(r.key)">
+                    <CircleCheck v-if="r.on" class="text-foreground size-5" /><Circle v-else class="size-5" />
+                  </button>
+                  <component :is="r.editKey ? 'button' : 'div'" :type="r.editKey ? 'button' : undefined" :class="cn('flex min-w-0 flex-1 items-start gap-3 text-left', r.editKey && 'touch-manipulation')" :data-testid="r.editKey ? (r.editKey === FLEX_KEY ? 'row-재량' : `row-${r.editKey}`) : undefined" :aria-expanded="r.editKey ? isOpen(r.editKey) : undefined" @click="r.editKey && toggleRow(r.editKey)">
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-medium">{{ r.title }}</span>
+                      <span class="block text-xs"><span :class="r.tag === '예정' ? 'text-sky-500' : 'text-sky-500'">#{{ r.tag }}</span><span v-if="r.sub" class="text-muted-foreground tabular ml-1">{{ r.sub }}</span></span>
+                    </span>
+                    <span class="shrink-0 text-right">
+                      <span :class="cn('tabular block font-semibold', r.amount > 0 && 'text-sky-500', !r.on && 'line-through')" :data-testid="r.amountId">{{ r.amount === 0 ? "0원" : `${signed(r.amount)}원` }}</span>
+                      <span v-if="r.balance !== null" :class="cn('text-muted-foreground tabular block text-xs', !r.on && 'invisible')">{{ won(r.balance) }}</span>
+                    </span>
+                  </component>
+                </div>
+                <div v-if="r.editKey && isOpen(r.editKey)" class="mt-1 pl-8" :data-testid="r.editKey === FLEX_KEY ? 'edit-재량' : `edit-${r.editKey}`">
+                  <template v-if="r.editKey === FLEX_KEY">
+                    <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ flexRow.average > 0 ? won(flexRow.average) : "—" }} · 추천 {{ flexRow.suggested > 0 ? won(flexRow.suggested) : "—" }}</div>
+                    <LimitInput v-model="inputs[FLEX_KEY]" label="재량" :disabled="!canWrite" />
+                  </template>
+                  <template v-else>
+                    <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ avgOf(r.editKey) > 0 ? won(avgOf(r.editKey)) : "—" }} · 추천 {{ sugOf(r.editKey) > 0 ? won(sugOf(r.editKey)) : "—" }}</div>
+                    <LimitInput v-model="inputs[r.editKey]" :label="r.title" :disabled="!canWrite" />
+                  </template>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 기간 끝 예상 잔액(뺀 항목 반영) -->
+          <div v-if="canPlan" class="space-y-3">
+            <button type="button" class="touch-manipulation text-left" :aria-expanded="breakdownOpen" @click="breakdownOpen = !breakdownOpen">
+              <span class="text-muted-foreground flex items-center gap-1 text-sm">기간 끝 예상 잔액<ChevronDown :class="cn('size-4 transition-transform', breakdownOpen && 'rotate-180')" /></span>
+              <span class="tabular block text-lg font-semibold" data-testid="projected-balance">{{ projected === null ? "—" : won(projected) }}</span>
+              <span v-if="projectedGap" :class="['block text-xs', projectedGap.reached ? 'text-success' : 'text-destructive']">{{ projectedGap.reached ? `목표보다 ${won(projectedGap.diff)} 많아요` : `목표까지 ${won(-projectedGap.diff)} 부족해요` }}</span>
+            </button>
+            <div class="tl-fold" :data-open="breakdownOpen">
+              <div class="tl-fold__inner">
+                <ul v-if="parts" class="tabular text-sm" data-testid="breakdown">
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">지금 남은 돈</span><span>{{ won(parts.kept) }}</span></li>
+                  <li v-if="spentSince > 0" class="flex justify-between py-2"><span class="text-muted-foreground">오늘까지의 지출</span><span>−{{ won(spentSince) }}</span></li>
+                  <li v-if="parts.paidFixed > 0" class="flex justify-between py-2"><span class="text-muted-foreground">납부 확인</span><span>−{{ won(parts.paidFixed) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 수입</span><span>+{{ won(parts.income) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 지출(카드대금·직접 출금)</span><span>−{{ won(parts.outflow) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">필수 잔여 한도</span><span>−{{ won(essentialLeftValue) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">재량 잔여 한도</span><span>−{{ won(flexLeftValue) }}</span></li>
+                  <li v-if="excludedAdj !== 0" class="flex justify-between py-2"><span class="text-muted-foreground">뺀 항목</span><span>{{ excludedAdj > 0 ? "+" : "−" }}{{ won(Math.abs(excludedAdj)) }}</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
 
           <!-- ② 필요 예상 예산 -->
           <template v-if="data">
@@ -297,42 +358,6 @@ async function save() {
                 <Button size="sm" :disabled="saving || (canPlan && !!ed.problem.value) || !hasChanges" @click="save">{{ saving ? "저장 중…" : "저장" }}</Button>
               </div>
             </div>
-            <section>
-              <div class="text-muted-foreground pb-1 text-xs font-medium">필수</div>
-              <div v-for="i in essentialItems" :key="i.category" class="py-3">
-                <button type="button" class="flex w-full touch-manipulation items-start gap-3 text-left" :data-testid="`row-${i.category}`" :aria-expanded="isOpen(i.category)" @click="toggleRow(i.category)">
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-medium">{{ i.category }}</span>
-                    <span class="block text-xs"><span class="text-sky-500">#필수</span><span class="text-muted-foreground tabular"> 한도 {{ limitText(i.category) }}</span></span>
-                  </span>
-                  <span class="shrink-0 text-right">
-                    <span class="tabular block font-semibold">{{ spentText(usedOf(i.category)) }}</span>
-                    <span class="text-muted-foreground tabular block text-xs" :data-testid="`left-${i.category}`">잔여 {{ leftOf(i.category) === null ? "—" : won(leftOf(i.category)!) }}</span>
-                  </span>
-                </button>
-                <div v-if="isOpen(i.category)" class="mt-1" :data-testid="`edit-${i.category}`">
-                  <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ i.average_monthly > 0 ? won(i.average_monthly) : "—" }} · 추천 {{ i.suggested > 0 ? won(i.suggested) : "—" }}</div>
-                  <LimitInput v-model="inputs[i.category]" :label="i.category" :disabled="!canWrite" />
-                </div>
-              </div>
-              <div class="text-muted-foreground pt-5 pb-1 text-xs font-medium">재량</div>
-              <div class="py-3">
-                <button type="button" class="flex w-full touch-manipulation items-start gap-3 text-left" data-testid="row-재량" :aria-expanded="isOpen(FLEX_KEY)" @click="toggleRow(FLEX_KEY)">
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-medium">{{ flexRow.names || "재량" }}</span>
-                    <span class="block text-xs"><span class="text-sky-500">#재량</span><span class="text-muted-foreground tabular"> 한도 {{ limitText(FLEX_KEY) }}</span></span>
-                  </span>
-                  <span class="shrink-0 text-right">
-                    <span class="tabular block font-semibold">{{ spentText(flexUsed) }}</span>
-                    <span class="text-muted-foreground tabular block text-xs" data-testid="left-재량">잔여 {{ flexLeftShown === null ? "—" : won(flexLeftShown) }}</span>
-                  </span>
-                </button>
-                <div v-if="isOpen(FLEX_KEY)" class="mt-1" data-testid="edit-재량">
-                  <div class="text-muted-foreground tabular pb-1 text-xs">월평균 {{ flexRow.average > 0 ? won(flexRow.average) : "—" }} · 추천 {{ flexRow.suggested > 0 ? won(flexRow.suggested) : "—" }}</div>
-                  <LimitInput v-model="inputs[FLEX_KEY]" label="재량" :disabled="!canWrite" />
-                </div>
-              </div>
-            </section>
           </template>
 
           <template v-if="canPlan">
@@ -355,28 +380,6 @@ async function save() {
             </div>
           </template>
 
-          <div v-if="canPlan" class="space-y-3 pt-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <button v-if="canPlan" type="button" class="touch-manipulation text-left" :aria-expanded="breakdownOpen" @click="breakdownOpen = !breakdownOpen">
-                <span class="text-muted-foreground flex items-center gap-1 text-sm">기간 끝 예상 잔액<ChevronDown :class="cn('size-4 transition-transform', breakdownOpen && 'rotate-180')" /></span>
-                <span class="tabular block text-lg font-semibold" data-testid="projected-balance">{{ projected === null ? "—" : won(projected) }}</span>
-                <span v-if="projectedGap" :class="['block text-xs', projectedGap.reached ? 'text-success' : 'text-destructive']">{{ projectedGap.reached ? `목표보다 ${won(projectedGap.diff)} 많아요` : `목표까지 ${won(-projectedGap.diff)} 부족해요` }}</span>
-              </button>
-            </div>
-            <div v-if="canPlan" class="tl-fold" :data-open="breakdownOpen">
-              <div class="tl-fold__inner">
-                <ul v-if="parts" class="tabular text-sm" data-testid="breakdown">
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">지금 남은 돈</span><span>{{ won(parts.kept) }}</span></li>
-                  <li v-if="spentSince > 0" class="flex justify-between py-2"><span class="text-muted-foreground">오늘까지의 지출</span><span>−{{ won(spentSince) }}</span></li>
-                  <li v-if="parts.paidFixed > 0" class="flex justify-between py-2"><span class="text-muted-foreground">납부 확인</span><span>−{{ won(parts.paidFixed) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 수입</span><span>+{{ won(parts.income) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 지출(카드대금·직접 출금)</span><span>−{{ won(parts.outflow) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">필수 잔여 한도</span><span>−{{ won(essentialLeftValue) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">재량 잔여 한도</span><span>−{{ won(flexLeftValue) }}</span></li>
-                </ul>
-              </div>
-            </div>
-          </div>
         </div>
       </CrossfadeSwap>
     </main>

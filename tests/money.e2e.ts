@@ -130,13 +130,13 @@ test("메인: 쓸 수 있는 돈과 하루 한도가 보인다", async ({ app, s
 
 test("예산: 줄마다 지출과 잔여 한도가 보이고, 한도를 고치면 잔여 한도가 따라 바뀐다", async ({ app, screen }) => {
   await app.open("/budgets");
-  await expect(screen.getByTestId("left-재량")).toContainText("잔여");
-  await expect(screen.getByTestId("left-교통")).toContainText("잔여 40,000원");
+  await expect(screen.getByTestId("left-재량")).toContainText("원");
+  await expect(screen.getByTestId("left-교통")).toContainText("-40,000원");
   await screen.getByTestId("row-교통").tap();
   await screen.getByLabel("교통 월 예산(원)").fill("90000");
-  await expect(screen.getByTestId("left-교통")).toContainText("잔여 90,000원");
+  await expect(screen.getByTestId("left-교통")).toContainText("-90,000원");
   await screen.getByRole("button", "한도 없음").nth(0).tap();
-  await expect(screen.getByTestId("left-교통")).toContainText("잔여 —");
+  await expect(screen.getByTestId("left-교통")).toContainText("0원");
 });
 
 test("예산: 한도 입력 칸은 평소 숨어 있고 줄을 누르면 열린다(한도는 글자로 보인다)", async ({ app, screen }) => {
@@ -169,15 +169,14 @@ test("예산: 통장의 지금 남은 돈이 메인의 남은 잔액과 같다",
   expect(money((await screen.getByTestId("ledger-now").textContent()) ?? "")).toBe(dash);
 });
 
-test("예산: 납부를 확인하면 예정에서 납부 완료로 옮겨지고, 지금 남은 돈만 줄며 기간 끝 예상 잔액은 같다", async ({ app, screen }) => {
+test("예산: 줄을 계산에서 빼면 기간 끝 예상 잔액만 그만큼 달라지고 다시 넣으면 돌아온다", async ({ app, screen }) => {
   await app.open("/budgets");
-  await expect(screen.getByTestId("ledger-upcoming")).toContainText("보험료");
+  await expect(screen.getByTestId("flow")).toContainText("보험료");
   const now0 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
   const end0 = money((await screen.getByTestId("projected-balance").textContent()) ?? "");
-  await screen.getByRole("button", "보험료 납부 확인").tap();
-  await expect(screen.getByTestId("ledger-paid")).toContainText("보험료");
-  const now1 = money((await screen.getByTestId("ledger-now").textContent()) ?? "");
-  const end1 = money((await screen.getByTestId("projected-balance").textContent()) ?? "");
-  expect(now1).toBe(now0 - 50_000);
-  expect(end1).toBe(end0);
+  await screen.getByRole("button", "보험료 계산에서 빼기").tap();
+  expect(money((await screen.getByTestId("ledger-now").textContent()) ?? "")).toBe(now0);
+  expect(money((await screen.getByTestId("projected-balance").textContent()) ?? "")).toBe(end0 + 50_000);
+  await screen.getByRole("button", "보험료 계산에 넣기").tap();
+  expect(money((await screen.getByTestId("projected-balance").textContent()) ?? "")).toBe(end0);
 });
