@@ -20,7 +20,7 @@ export const router = createRouter({
   routes: [
     { path: "/", name: "dashboard", component: () => import("@/pages/DashboardPage.vue"), meta: { requires: ["kpi:read", "calendar:spend", "calendar:income", "calendar:loan", "calendar:fixed", "calendar:card"] } },
     { path: "/payments", name: "payments", component: () => import("@/pages/PaymentsPage.vue"), meta: { requires: ["payments:read"] } },
-    { path: "/ledger", name: "ledger", component: () => import("@/pages/LedgerPage.vue"), meta: { requires: ["payments:read", "kpi:read"] } },
+    { path: "/ledger", redirect: "/budgets" },
     { path: "/calendar", name: "calendar", component: () => import("@/pages/CalendarPage.vue"), meta: { requires: ["calendar:spend", "calendar:income", "calendar:loan", "calendar:fixed", "calendar:card"] } },
     { path: "/checklist", name: "checklist", component: () => import("@/pages/ChecklistPage.vue"), meta: { requires: ["checklist:read"] } },
     { path: "/analysis", name: "analysis", component: () => import("@/pages/AnalysisPage.vue"), meta: { requires: ["analysis:read"] } },

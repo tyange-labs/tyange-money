@@ -2,12 +2,13 @@
 import LimitInput from "@/components/budget/LimitInput.vue";
 import { itemKey } from "@/lib/plan";
 import { ChevronDown, ChevronRight, Plus } from "@lucide/vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
-import { getRecommendation, getSpends, putFlex, putLimits } from "@/api/spend";
-import type { PlanItem, Recommendations, RecommendationItem } from "@/api/types";
+import { getRecommendation, getSpends, putFlex, putLimits, setApproval } from "@/api/spend";
+import type { PlanItem, Recommendations, RecommendationItem, Spend } from "@/api/types";
 import AppHeader from "@/components/AppHeader.vue";
+import LedgerList from "@/components/budget/LedgerList.vue";
 import PlanItemRow from "@/components/budget/PlanItemRow.vue";
 import BudgetsSkeleton from "@/components/skeletons/BudgetsSkeleton.vue";
 import { Button } from "@/components/ui/button";
@@ -15,10 +16,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { targetGap } from "@/lib/aggregate";
-import { fetchConfirmed } from "@/lib/confirmed";
+import { fetchConfirmedState } from "@/lib/confirmed";
+import { buildLedger, type LedgerRow } from "@/lib/ledger";
+import { useBadges } from "@/stores/badges";
 import { budgetChanges, budgetTotals, ESSENTIAL_DEFAULT, essentialLeft, FLEX_KEY, flexLeft, flexSpent, isEssential, parseLimit, projectedEndBalance, spentByCategory } from "@/lib/budget";
 import { periodFixedCosts } from "@/lib/fixedCosts";
-import { periodOf } from "@/lib/cycle";
+import { kstDate, periodOf } from "@/lib/cycle";
 import { won } from "@/lib/format";
 import { groupPlan } from "@/lib/planGroups";
 import { cn } from "@/lib/utils";
@@ -76,6 +79,33 @@ const periodStart = computed({ get: () => ed.plan.value.period_start ?? "", set:
 const periodEnd = computed({ get: () => ed.plan.value.period_end ?? "", set: (v: string) => { ed.plan.value.period_end = v; } });
 // 센 뒤 이미 쓴 돈(현금에서 빠진 것)과 이번 주기 카테고리별 지출. 필수 남은 한도·재량 남은 한도는 카테고리/재량별로 따로 구해 초과분을 다른 한도가 메우지 못하게 한다.
 const spentSince = ref(0);
+const spends = shallowRef<Spend[]>([]);
+const canApprove = ref(false);
+const busy = ref<string | null>(null);
+const badges = useBadges();
+const todayYmd = () => { const t = kstDate(new Date()); return `${t.y}-${String(t.m).padStart(2, "0")}-${String(t.d).padStart(2, "0")}`; };
+const ledger = computed(() => (canPlan.value && ed.loaded.value ? buildLedger({ plan: ed.plan.value, spends: spends.value, confirmed: ed.confirmed.value, today: todayYmd() }) : null));
+// 납부 확인: 화면을 먼저 바꾸고(낙관적) 요청한다. 실패하면 되돌린다.
+async function toggleConfirm(row: LedgerRow) {
+  if (!row.confirmKey || busy.value) return;
+  const key = row.confirmKey;
+  const was = ed.confirmed.value.has(key);
+  const before = ed.confirmed.value;
+  const next = new Set(before);
+  if (was) next.delete(key); else next.add(key);
+  ed.setConfirmed(next);
+  busy.value = key;
+  try {
+    await setApproval(key, !was);
+    toast.success(was ? "확인을 취소했어요" : "납부 확인했어요");
+    void badges.refresh(true);
+  } catch (e) {
+    ed.setConfirmed(before);
+    toast.error(e instanceof Error ? e.message : "처리하지 못했어요");
+  } finally {
+    busy.value = null;
+  }
+}
 const spentCat = ref<Record<string, number>>({});
 const essentialLeftValue = computed(() => essentialLeft(rows.value, inputs.value, spentCat.value, essential.value));
 const flexLeftValue = computed(() => flexLeft(flexValue.value, spentCat.value, essential.value));
@@ -110,8 +140,13 @@ async function load() {
       needPlan.value ? ed.load().catch((e) => { toast.error(e instanceof Error ? e.message : "계획을 불러오지 못했어요."); }) : Promise.resolve(),
     ]);
     data.value = rec;
-    if (canPlan.value) ed.setConfirmed(await fetchConfirmed(ed.plan.value));
+    if (canPlan.value) {
+      const c = await fetchConfirmedState(ed.plan.value);
+      ed.setConfirmed(c.keys);
+      canApprove.value = c.canApprove;
+    }
     spentSince.value = 0;
+    spends.value = [];
     spentCat.value = {};
     if (canPlan.value && ed.plan.value.period_start && ed.plan.value.period_end) {
       try {
@@ -120,6 +155,7 @@ async function load() {
         // 취소·환불(음수)도 함께 합쳐 대시보드 잔액과 같은 값으로 맞춘다.
         spentSince.value = Math.max(0, list.filter((s) => !at || s.spent_at > at).reduce((a, s) => a + s.amount, 0));
         spentCat.value = spentByCategory(list);
+        spends.value = list;
       } catch { /* 결제를 못 받으면 쓴 돈 0으로 본다(권한 없는 키 등) */ }
     }
     if (rec) {
@@ -200,7 +236,7 @@ async function save() {
               <button type="button" class="flex w-full touch-manipulation items-center gap-3 py-2 text-left"  data-testid="cycle-toggle" :aria-expanded="cycleOpen" @click="cycleOpen = !cycleOpen">
                 <span class="min-w-0 flex-1">
                   <span class="tabular block text-2xl font-semibold tracking-tight">{{ periodLabel }}</span>
-                  <span class="text-muted-foreground tabular block text-xs">지금 남은 돈 {{ won(ed.plan.value.kept) }} · {{ ed.targetOn.value ? `목표 ${won(Number(ed.plan.value.allowance_target) || 0)}` : "목표 없음" }}</span>
+                  <span class="text-muted-foreground tabular block text-xs">센 금액 {{ won(ed.plan.value.kept) }} · {{ ed.targetOn.value ? `목표 ${won(Number(ed.plan.value.allowance_target) || 0)}` : "목표 없음" }}</span>
                 </span>
                 <ChevronDown :class="cn('text-muted-foreground size-4 shrink-0 transition-transform', cycleOpen && 'rotate-180')" />
               </button>
@@ -234,6 +270,15 @@ async function save() {
                 </div>
               </div>
             </div>
+          </section>
+
+          <!-- 통장: 지금 남은 돈 + 예정/내역 -->
+          <section v-if="ledger" class="space-y-4 pt-2">
+            <div>
+              <div class="text-muted-foreground text-xs">지금 남은 돈</div>
+              <div class="tabular text-3xl font-semibold tracking-tight" data-testid="ledger-now">{{ won(ledger.now) }}</div>
+            </div>
+            <LedgerList :ledger="ledger" :can-approve="canApprove" :busy="busy" @toggle="toggleConfirm" />
           </section>
 
           <!-- ② 필요 예상 예산 -->
