@@ -120,11 +120,10 @@ test("재량: 카테고리별이 아니라 한 숫자로 입력하고 필요 예
   await expect(screen.getByRole("button", "저장")).toBeEnabled();
 });
 
-test("메인: 쓸 수 있는 돈과 하루 한도가 보인다", async ({ app, screen }) => {
+test("메인: 쓸 수 있는 돈 카드는 없다", async ({ app, screen }) => {
   await app.open("/");
-  await expect(screen.getByTestId("kpi-spendable")).toContainText("쓸 수 있는 돈");
-  await expect(screen.getByTestId("kpi-spendable")).toContainText("130,000원");
-  await expect(screen.getByTestId("kpi-spendable")).toContainText("6,500원");
+  await expect(screen.getByTestId("kpi-today")).toBeVisible();
+  await expect(screen.getByTestId("kpi-spendable")).toHaveCount(0);
 });
 
 
