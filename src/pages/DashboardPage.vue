@@ -1,6 +1,6 @@
 <script setup lang="ts">
 
-import { CreditCard, PiggyBank, Target, Wallet } from "@lucide/vue";
+import { CreditCard, Target, Wallet } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import SpendCalendar from "@/components/calendar/SpendCalendar.vue";
@@ -69,9 +69,6 @@ const gapSub = computed(() => {
               <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiCard data-testid="kpi-today" title="오늘 지출" :icon="Wallet" :value="won(d.todaySpent.value)">
                   <div v-if="d.nowBalance.value !== null" class="mt-3 flex items-baseline justify-between pt-2"><span class="text-muted-foreground text-sm">남은 잔액</span><span :class="['tabular text-sm font-semibold', d.nowBalance.value < 0 && 'text-destructive']">{{ won(d.nowBalance.value) }}</span></div>
-                </KpiCard>
-                <KpiCard v-if="d.spendable.value" data-testid="kpi-spendable" title="쓸 수 있는 돈" :icon="PiggyBank" :value="won(d.spendable.value.spendable)" :tone="d.spendable.value.spendable < 0 ? 'bad' : 'default'">
-                  <div class="mt-3 flex items-baseline justify-between pt-2"><span class="text-muted-foreground text-sm">하루</span><span class="tabular text-sm font-semibold">{{ won(d.spendable.value.per_day) }}</span></div>
                 </KpiCard>
                 <KpiCard v-if="d.target.value !== null && d.gap.value" title="목표 잔액" :icon="Target" :value="won(d.target.value)" :sub="gapSub" :tone="d.gap.value.reached ? 'good' : 'bad'" />
                 <KpiCard v-if="d.nextExpense.value" title="다음 지출 일정" :icon="CreditCard" :value="won(Math.abs(d.nextExpense.value.amount))" :sub="`${d.nextExpense.value.title} · D-${d.dday.value}`" tone="warn" />
