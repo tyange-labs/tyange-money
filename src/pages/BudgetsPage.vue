@@ -161,6 +161,7 @@ const toggleRow = (key: string) => { const n = new Set(openRows.value); if (n.ha
 const limitText = (key: string) => { const v = parseLimit(inputs.value[key] ?? ""); return v === undefined ? "확인 필요" : v === null ? "없음" : won(v); };
 const avgOf = (c: string) => rows.value.find((r) => r.category === c)?.average_monthly ?? 0;
 const sugOf = (c: string) => rows.value.find((r) => r.category === c)?.suggested ?? 0;
+const isOver = (c: string) => { const l = parseLimit(inputs.value[c] ?? ""); return !!l && usedOf(c) > l; };
 const usedOf = (category: string) => spentCat.value[category] ?? 0;
 const leftOf = (category: string) => { const l = parseLimit(inputs.value[category] ?? ""); return l ? Math.max(0, l - usedOf(category)) : null; };
 const flexUsed = computed(() => flexSpent(spentCat.value, essential.value));
@@ -170,7 +171,7 @@ const flexLeftShown = computed(() => (flexValue.value ? flexLeftValue.value : nu
 // 줄 앞 동그라미로 계산에 넣거나 뺀다(보기 전용, 저장 안 함). 뺀 줄은 흐려지고 뒤 잔액이 다시 계산된다.
 const excluded = ref<Set<string>>(new Set());
 const toggleInclude = (key: string) => { const n = new Set(excluded.value); if (n.has(key)) n.delete(key); else n.add(key); excluded.value = n; };
-interface FlowRow { key: string; title: string; tag: string; sub: string; amount: number; on: boolean; balance: number | null; day?: string; editKey?: string; amountId?: string }
+interface FlowRow { key: string; title: string; tag: string; sub: string; amount: number; on: boolean; balance: number | null; day?: string; editKey?: string; amountId?: string; spent?: number; limit?: string; over?: boolean }
 const flowRows = computed<FlowRow[]>(() => {
   let bal: number | null = ledger.value?.now ?? null;
   const out: FlowRow[] = [];
@@ -181,8 +182,8 @@ const flowRows = computed<FlowRow[]>(() => {
   };
   for (const r of ledger.value?.upcoming ?? []) push({ key: `u:${r.id}`, title: r.title, tag: r.tag, sub: "", amount: r.amount, day: r.day });
   if (data.value) {
-    for (const i of essentialItems.value) push({ key: `b:${i.category}`, title: i.category, tag: "필수", sub: `한도 ${limitText(i.category)} · 지출 ${won(usedOf(i.category))}`, amount: -(leftOf(i.category) ?? 0), editKey: i.category, amountId: `left-${i.category}` });
-    push({ key: "b:재량", title: flexRow.value.names || "재량", tag: "재량", sub: `한도 ${limitText(FLEX_KEY)} · 지출 ${won(flexUsed.value)}`, amount: -(flexLeftShown.value ?? 0), editKey: FLEX_KEY, amountId: "left-재량" });
+    for (const i of essentialItems.value) push({ key: `b:${i.category}`, title: i.category, tag: "필수", sub: "", amount: -(leftOf(i.category) ?? 0), editKey: i.category, amountId: `left-${i.category}`, spent: usedOf(i.category), limit: limitText(i.category), over: isOver(i.category) });
+    push({ key: "b:재량", title: flexRow.value.names || "재량", tag: "재량", sub: "", amount: -(flexLeftShown.value ?? 0), editKey: FLEX_KEY, amountId: "left-재량", spent: flexUsed.value, limit: limitText(FLEX_KEY), over: !!flexValue.value && flexUsed.value > flexValue.value });
   }
   return out;
 });
@@ -303,8 +304,13 @@ async function save() {
                       <span class="block text-xs"><span :class="r.tag === '예정' ? 'text-sky-500' : 'text-sky-500'">#{{ r.tag }}</span><span v-if="r.sub" class="text-muted-foreground tabular ml-1">{{ r.sub }}</span></span>
                     </span>
                     <span class="shrink-0 text-right">
-                      <span :class="cn('tabular block font-semibold', r.amount > 0 && 'text-sky-500', !r.on && 'line-through')" :data-testid="r.amountId">{{ r.amount === 0 ? "0원" : `${signed(r.amount)}원` }}</span>
-                      <span v-if="r.balance !== null" :class="cn('text-muted-foreground tabular block text-xs', !r.on && 'invisible')">{{ won(r.balance) }}</span>
+                      <template v-if="r.spent !== undefined">
+                        <span :class="cn('tabular block font-semibold', r.over && 'text-destructive', !r.on && 'line-through')" :data-testid="r.amountId">{{ won(r.spent) }} / {{ r.limit }}</span>
+                      </template>
+                      <template v-else>
+                        <span :class="cn('tabular block font-semibold', r.amount > 0 && 'text-sky-500', !r.on && 'line-through')">{{ r.amount === 0 ? "0원" : `${signed(r.amount)}원` }}</span>
+                        <span v-if="r.balance !== null" :class="cn('text-muted-foreground tabular block text-xs', !r.on && 'invisible')">{{ won(r.balance) }}</span>
+                      </template>
                     </span>
                   </component>
                 </div>
