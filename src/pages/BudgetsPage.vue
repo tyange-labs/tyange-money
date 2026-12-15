@@ -114,24 +114,26 @@ async function load() {
       canBudget.value ? getRecommendation() : Promise.resolve(null),
       needPlan.value ? ed.load().catch((e) => { toast.error(e instanceof Error ? e.message : "계획을 불러오지 못했어요."); }) : Promise.resolve(),
     ]);
-    data.value = rec;
-    if (canPlan.value) {
-      const c = await fetchConfirmedState(ed.plan.value);
-      ed.setConfirmed(c.keys);
-    }
-    spentSince.value = 0;
-    spends.value = [];
-    spentCat.value = {};
+    // 받을 것을 다 받은 뒤 한꺼번에 바꾼다. 중간에 지출·확인 값을 비워 두면 저장 직후 예상 잔액이 잠깐 엉뚱한 값으로 튄다.
+    const conf = canPlan.value ? await fetchConfirmedState(ed.plan.value) : null;
+    let sSince = 0;
+    let sCat: Record<string, number> = {};
+    let sList: Spend[] = [];
     if (canPlan.value && ed.plan.value.period_start && ed.plan.value.period_end) {
       try {
         const at = ed.plan.value.balance_at ?? "";
         const list = await getSpends(periodOf(ed.plan.value, new Date()));
         // 취소·환불(음수)도 함께 합쳐 대시보드 잔액과 같은 값으로 맞춘다.
-        spentSince.value = Math.max(0, list.filter((s) => !at || s.spent_at > at).reduce((a, s) => a + s.amount, 0));
-        spentCat.value = spentByCategory(list);
-        spends.value = list;
+        sSince = Math.max(0, list.filter((s) => !at || s.spent_at > at).reduce((a, s) => a + s.amount, 0));
+        sCat = spentByCategory(list);
+        sList = list;
       } catch { /* 결제를 못 받으면 쓴 돈 0으로 본다(권한 없는 키 등) */ }
     }
+    if (conf) ed.setConfirmed(conf.keys);
+    spentSince.value = sSince;
+    spentCat.value = sCat;
+    spends.value = sList;
+    data.value = rec;
     if (rec) {
       const map = Object.fromEntries([...rec.items, { category: "예비비", current_limit: rec.reserve_current }].map((i) => [i.category, i.current_limit === null ? "" : String(i.current_limit)]));
       // 재량 한 숫자: 저장된 값, 없으면 예전 재량 카테고리 한도의 합(저장하면 그 값이 한 숫자가 된다).
