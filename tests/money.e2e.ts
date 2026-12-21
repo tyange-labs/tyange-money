@@ -76,7 +76,7 @@ test("예산: 한도를 고치면 저장이 켜지고, 잘못된 칸이 섞여�
   await expect(screen.getByLabel("카페 월 예산(원)")).toHaveAttribute("aria-invalid", "true");
 });
 
-test("일관성: 대시보드의 남은 잔액 = 예산 화면의 '지금 남은 돈 − 오늘까지의 지출'", async ({ app, screen }) => {
+test("일관성: 대시보드의 남은 잔액 = 예산 화면의 '지금 남은 돈'", async ({ app, screen }) => {
   await app.open("/");
   await expect(screen.getByTestId("kpi-today")).toContainText("남은 잔액");
   const text = (await screen.getByTestId("kpi-today").textContent()) ?? "";
@@ -85,9 +85,8 @@ test("일관성: 대시보드의 남은 잔액 = 예산 화면의 '지금 남은
   await screen.getByTestId("projected-balance").tap();
   await expect(screen.getByTestId("breakdown")).toBeVisible();
   const rows = ((await screen.getByTestId("breakdown").textContent()) ?? "").split(/(?<=원)/).filter((l) => l.trim());
-  const kept = money(rows.find((l) => l.includes("지금 남은 돈")) ?? "");
-  const spentRow = rows.find((l) => l.includes("오늘까지의 지출"));
-  expect(dash).toBe(kept + (spentRow ? money(spentRow) : 0));
+  const now = money(rows.find((l) => l.includes("지금 남은 돈")) ?? "");
+  expect(dash).toBe(now);
 });
 
 test("예산: 0을 넣으면 '한도 없음'으로 처리되어 오류 없이 저장 대상이 된다", async ({ app, screen }) => {

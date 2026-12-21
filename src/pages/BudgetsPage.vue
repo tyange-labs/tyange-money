@@ -198,6 +198,9 @@ const flowGroups = computed(() => {
   return out;
 });
 // 뺀 줄의 금액만큼 기간 끝 예상 잔액이 달라진다(지출을 빼면 늘고, 수입을 빼면 준다).
+// 펼친 내역의 `예정` 줄: 아직 오지 않은(오늘 이후, 확인 전 납부 포함) 일정만. 이미 들어오거나 나간 것은 `지금 남은 돈`에 들어 있다.
+const upIncome = computed(() => (ledger.value?.upcoming ?? []).filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0));
+const upOutflow = computed(() => (ledger.value?.upcoming ?? []).filter((r) => r.amount < 0).reduce((a, r) => a - r.amount, 0));
 const excludedAdj = computed(() => flowRows.value.filter((r) => !r.on).reduce((a, r) => a - r.amount, 0));
 
 const fill = () => {
@@ -338,11 +341,9 @@ async function save() {
             <div class="tl-fold" :data-open="breakdownOpen">
               <div class="tl-fold__inner">
                 <ul v-if="parts" class="tabular text-sm" data-testid="breakdown">
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">지금 남은 돈</span><span>{{ won(parts.kept) }}</span></li>
-                  <li v-if="spentSince > 0" class="flex justify-between py-2"><span class="text-muted-foreground">오늘까지의 지출</span><span>−{{ won(spentSince) }}</span></li>
-                  <li v-if="parts.paidFixed > 0" class="flex justify-between py-2"><span class="text-muted-foreground">납부 확인</span><span>−{{ won(parts.paidFixed) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 수입</span><span>+{{ won(parts.income) }}</span></li>
-                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 지출(카드대금·직접 출금)</span><span>−{{ won(parts.outflow) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">지금 남은 돈</span><span>{{ won(ledger?.now ?? parts.kept) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 수입</span><span>+{{ won(upIncome) }}</span></li>
+                  <li class="flex justify-between py-2"><span class="text-muted-foreground">예정 지출(카드대금·직접 출금)</span><span>−{{ won(upOutflow) }}</span></li>
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">필수 잔여 한도</span><span>−{{ won(essentialLeftValue) }}</span></li>
                   <li class="flex justify-between py-2"><span class="text-muted-foreground">재량 잔여 한도</span><span>−{{ won(flexLeftValue) }}</span></li>
                   <li v-if="excludedAdj !== 0" class="flex justify-between py-2"><span class="text-muted-foreground">뺀 항목</span><span>{{ excludedAdj > 0 ? "+" : "−" }}{{ won(Math.abs(excludedAdj)) }}</span></li>
