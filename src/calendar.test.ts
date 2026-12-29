@@ -39,13 +39,10 @@ describe("calendar", () => {
     expect(e.find((x) => x.layer === "loan")).toMatchObject({ amount: 200_000, planned: true });
     expect(e.find((x) => x.layer === "card")?.amount).toBe(300_000);
   });
-  it("오늘과 앞으로의 지출은 넣지 않고 지난 날만 그날의 합계로 넣는다", () => {
+  it("지난 날과 오늘의 지출은 날짜별 합계로 넣고 앞으로의 지출은 넣지 않는다", () => {
     const sp2 = [sp(1, "2026-12-07T10:00:00+09:00", 3000), sp(2, "2026-12-07T21:00:00+09:00", 4000), sp(3, "2026-12-08T09:00:00+09:00", 9000), sp(4, "2026-12-09T09:00:00+09:00", 5000)];
     const e = calendarEntries(null, sp2, "2026-11-29", "2027-01-03", "2026-12-08").filter((x) => x.layer === "spend");
-    expect(e.map((x) => [x.date, x.amount, x.title])).toEqual([["2026-12-07", 7000, "지출 2건"]]);
-    // 오늘이 하루 지나면 그 날이 합계로 들어온다
-    const next = calendarEntries(null, sp2, "2026-11-29", "2027-01-03", "2026-12-09").filter((x) => x.layer === "spend");
-    expect(next.map((x) => [x.date, x.amount])).toEqual([["2026-12-07", 7000], ["2026-12-08", 9000]]);
+    expect(e.map((x) => [x.date, x.amount, x.title])).toEqual([["2026-12-07", 7000, "지출 2건"], ["2026-12-08", 9000, "지출 1건"]]);
   });
   it("끈 층은 빠지고 합계가 맞다", () => {
     const e = calendarEntries(plan, [sp(1, "2026-12-10T09:00:00+09:00", 10000)], "2026-11-29", "2027-01-03", "2026-12-11");
