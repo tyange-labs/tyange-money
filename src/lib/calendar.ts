@@ -67,8 +67,7 @@ export function calendarEntries(plan: Plan | null, spends: Spend[], from: string
   const byDay = new Map<string, { sum: number; n: number }>();
   for (const s of spends) {
     const d = dayOf(s);
-    // 오늘 이후의 지출은 하루가 끝나야 합산이 완성되므로 넣지 않는다(지난 날만 그날의 합계로 보인다).
-    if (d < from || d >= to || d >= today) continue;
+    if (d < from || d >= to || d > today) continue;
     const cur = byDay.get(d) ?? { sum: 0, n: 0 };
     byDay.set(d, { sum: cur.sum + s.amount, n: cur.n + 1 });
   }
